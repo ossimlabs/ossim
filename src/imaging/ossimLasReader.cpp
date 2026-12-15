@@ -1037,7 +1037,10 @@ bool ossimLasReader::parseVarRecords()
             {
                delete [] geoKeyBlock;
             }
-            geoKeyBlock = new ossim_uint16[geoKeyLength];
+
+            // read(length) below copies all of the record, so allocate for it
+            // geoKeyBlock = new ossim_uint16[geoKeyLength];
+            geoKeyBlock = new ossim_uint16[(length+1)/2]();
             m_str.read((char*)geoKeyBlock, length);
             if ( endian )
             {
@@ -1051,7 +1054,9 @@ bool ossimLasReader::parseVarRecords()
             {
                delete [] geoDoubleBlock;
             }
-            geoDoubleBlock = new ossim_float64[geoDoubleLength];
+            // read(length) below copies all of the record, so allocate for it
+            // geoDoubleBlock = new ossim_float64[geoDoubleLength];
+            geoDoubleBlock = new ossim_float64[(length+7)/8]();
             m_str.read((char*)geoDoubleBlock, length);
             if ( endian )
             {

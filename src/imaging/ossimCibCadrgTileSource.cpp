@@ -774,7 +774,7 @@ void ossimCibCadrgTileSource::fillSubTileCadrg(
    
    const ossimRpfCompressionSection* compressionSection = aFrame.getCompressionSection();
    
-   if(!compressionSection)
+   if(!compressionSection || !compressionSection->hasCadrgLookupTables())
    {
       return;
    }
@@ -919,7 +919,7 @@ void ossimCibCadrgTileSource::fillSubTileCib(
 
    const ossimRpfCompressionSection* compressionSection = aFrame.getCompressionSection();
    
-   if(!compressionSection)
+   if(!compressionSection || !compressionSection->hasCadrgLookupTables())
    {
       return;
    }

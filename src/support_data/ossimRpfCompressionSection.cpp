@@ -91,6 +91,12 @@ ossimRpfCompressionOffsetTableData::~ossimRpfCompressionOffsetTableData()
    }
 }
 
+ossim_uint64 ossimRpfCompressionOffsetTableData::dataSizeInBytes() const
+{
+   return ((ossim_uint64)theNumberOfValuesPerLookup *
+           (ossim_uint64)theNumberOfLookupValues *
+           (ossim_uint64)theCompressionLookupValueBitLength) / 8;
+}
 
 std::ostream& operator << (
    std::ostream& out, const ossimRpfCompressionSection& data)
@@ -159,7 +165,8 @@ ossimErrorCode ossimRpfCompressionSection::parseStream(ossim::istream& in,
                theTable[index].theNumberOfLookupValues               = record.getNumberOfCompressionLookupRecords();
                theTable[index].theCompressionLookupValueBitLength    = record.getCompressionLookupValueBitLength();
                theTable[index].theNumberOfValuesPerLookup            = record.getNumberOfValuesPerCompressionLookupRecord();
-               
+
+#if 0 
                // store the information about this compress/decompress algorithm
                // I am not sure but I will assume that the bit length can be
                // arbitrary.  In other words if someone says that the bit length of
@@ -172,6 +179,32 @@ ossimErrorCode ossimRpfCompressionSection::parseStream(ossim::istream& in,
                theTable[index].theData = new unsigned char[size];
 
                in.read( (char*)theTable[index].theData, size);
+#endif
+               // The table size comes from the file: compute it in 64 bits and
+               // refuse a table that is larger than what is left in the stream.
+               const ossim_uint64 size = theTable[index].dataSizeInBytes();
+               const std::streampos tablePos = in.tellg();
+               in.seekg(0, std::ios_base::end);
+               const std::streampos endPos = in.tellg();
+               in.seekg(tablePos, std::ios_base::beg);
+               if (!in.good() || (tablePos < 0) || (endPos < tablePos) ||
+                   (size > (ossim_uint64)(endPos - tablePos)))
+               {
+                  clearTable();
+                  return ossimErrorCodes::OSSIM_ERROR;
+               }
+               
+               if (size > 0)
+               {
+                  theTable[index].theData = new unsigned char[size]();
+                  
+                  in.read( (char*)theTable[index].theData, size);
+                  if ((ossim_uint64)in.gcount() != size)
+                  {
+                     clearTable();
+                     return ossimErrorCodes::OSSIM_ERROR;
+                  }
+               } 
                
                in.seekg(rememberLocation, std::ios_base::beg);
             }
@@ -186,6 +219,27 @@ ossimErrorCode ossimRpfCompressionSection::parseStream(ossim::istream& in,
    return result;
 }
 
+bool ossimRpfCompressionSection::hasCadrgLookupTables()const
+{
+   if (theTable.size() < 4)
+   {
+      return false;
+   }
+   for (ossim_uint32 t = 0; t < 4; ++t)
+   {
+      if (!theTable[t].theData || (theTable[t].dataSizeInBytes() < 4096 * 4))
+      {
+         return false;
+      }
+   }
+   return true;
+}
+
+void ossimRpfCompressionSection::clearTable()
+{
+   theTable.clear();
+}
+
 void ossimRpfCompressionSection::print(std::ostream& out)const
 {
    if(theSubheader)
@@ -196,4 +250,3 @@ void ossimRpfCompressionSection::print(std::ostream& out)const
            std::ostream_iterator<ossimRpfCompressionOffsetTableData>(out, "\n"));
    }
 }
-
