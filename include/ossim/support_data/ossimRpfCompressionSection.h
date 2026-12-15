@@ -16,6 +16,9 @@ struct ossimRpfCompressionOffsetTableData
    ossimRpfCompressionOffsetTableData(const ossimRpfCompressionOffsetTableData& rhs);
    ~ossimRpfCompressionOffsetTableData();
    const ossimRpfCompressionOffsetTableData& operator =(const ossimRpfCompressionOffsetTableData& rhs);
+
+   /** Size in bytes of theData, computed without 32-bit wrap-around. */
+   ossim_uint64 dataSizeInBytes() const;
    
    ossim_uint16 theTableId;
    ossim_uint32 theNumberOfLookupValues;
@@ -38,6 +41,14 @@ public:
       {
          return theTable;
       }
+
+   /**
+    * @return true if the section holds the four CADRG/CIB vector quantisation
+    * lookup tables that the tile sources index with a 12 bit code (4096 codes
+    * x 4 values of 8 bits, i.e. at least 16384 bytes each).
+    */
+   bool hasCadrgLookupTables()const;
+
    const ossimRpfCompressionSectionSubheader* getSubheader()const
    {
       return theSubheader;
