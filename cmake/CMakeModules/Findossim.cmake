@@ -12,10 +12,23 @@
 #  OSSIM_LIBRARY, where to find the OSSIM library.
 #---
 
+#---
+# This module lives in <ossim source root>/cmake/CMakeModules.  The source root
+# is not necessarily called "ossim" (a release tarball unpacks to
+# "ossim-<version>"), so resolve the include directory relative to this file
+# before falling back to the legacy ${OSSIM_DEV_HOME}/ossim location.  When the
+# module is used from an install tree the relative directory does not exist and
+# is skipped.
+#---
+get_filename_component(OSSIM_MODULE_SOURCE_INCLUDE_DIR
+                       "${CMAKE_CURRENT_LIST_DIR}/../../include" ABSOLUTE)
+
 # If building in the same CMake project, prefer the ossim target directly
 if (TARGET ossim)
   # Use known include path from the dev tree if available
-  if (DEFINED OSSIM_DEV_HOME)
+  if (EXISTS "${OSSIM_MODULE_SOURCE_INCLUDE_DIR}/ossim/base/ossimConstants.h")
+    set(OSSIM_INCLUDE_DIR "${OSSIM_MODULE_SOURCE_INCLUDE_DIR}")
+  elseif (DEFINED OSSIM_DEV_HOME)
     set(OSSIM_INCLUDE_DIR "${OSSIM_DEV_HOME}/ossim/include")
   elseif(DEFINED ENV{OSSIM_DEV_HOME})
     set(OSSIM_INCLUDE_DIR "$ENV{OSSIM_DEV_HOME}/ossim/include")
@@ -29,6 +42,7 @@ else()
   set(CMAKE_FIND_FRAMEWORK "LAST")
   find_path(OSSIM_INCLUDE_DIR ossim/ossimVersion.h ossimVersion.h
             PATHS
+            ${OSSIM_MODULE_SOURCE_INCLUDE_DIR}
             $ENV{OSSIM_DEV_HOME}/ossim/include
             $ENV{OSSIM_INSTALL_PREFIX}/include )
 

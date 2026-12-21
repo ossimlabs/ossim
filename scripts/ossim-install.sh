@@ -6,6 +6,9 @@ pushd $OSSIMCI_SCRIPT_DIR/../.. >/dev/null
 export OSSIM_DEV_HOME=$PWD
 popd > /dev/null
 popd >/dev/null
+# The repository directory is not necessarily named "ossim" (a release tarball
+# unpacks to "ossim-<version>"), so resolve it from this script's location.
+OSSIM_SOURCE_ROOT=$( cd "$OSSIMCI_SCRIPT_DIR/.." && pwd -P )
 
 source $OSSIMCI_SCRIPT_DIR/ossim-env.sh
 
@@ -24,7 +27,7 @@ if [ -z $OSSIM_BUILD_DIR ]; then
 fi
 
 echo "STATUS: Performing make install to <$OSSIM_INSTALL_PREFIX>"
-pushd $OSSIM_DEV_HOME/ossim/scripts
+pushd $OSSIM_SOURCE_ROOT/scripts
 ./install.sh
 if [ $? -ne 0 ]; then
   echo; echo "ERROR: Error encountered ossim install. Check the console log and correct."
@@ -36,18 +39,18 @@ popd >/dev/null
 mkdir -p $OSSIM_INSTALL_PREFIX/etc/profile.d
 mkdir -p $OSSIM_INSTALL_PREFIX/share/ossim/templates
 
-cp $OSSIM_DEV_HOME/ossim/support/linux/etc/profile.d/ossim.sh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.sh
-cp $OSSIM_DEV_HOME/ossim/support/linux/etc/profile.d/ossim.csh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.csh
-cp $OSSIM_DEV_HOME/ossim/support/linux/service-wrapper-initd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-initd-template
-cp $OSSIM_DEV_HOME/ossim/support/linux/service-wrapper-systemd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-systemd-template
+cp $OSSIM_SOURCE_ROOT/support/linux/etc/profile.d/ossim.sh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.sh
+cp $OSSIM_SOURCE_ROOT/support/linux/etc/profile.d/ossim.csh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.csh
+cp $OSSIM_SOURCE_ROOT/support/linux/service-wrapper-initd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-initd-template
+cp $OSSIM_SOURCE_ROOT/support/linux/service-wrapper-systemd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-systemd-template
 
 chmod -R 755 $OSSIM_INSTALL_PREFIX/etc/profile.d
 chmod 755 $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper*
 
-#install -p -m755 -D $OSSIM_DEV_HOME/ossim/support/linux/etc/profile.d/ossim.sh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.sh
-#install -p -m755 -D $OSSIM_DEV_HOME/ossim/support/linux/etc/profile.d/ossim.csh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.csh
-#install -p -m755 -D $OSSIM_DEV_HOME/ossim/support/linux/service-wrapper-initd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-initd-template
-#install -p -m755 -D $OSSIM_DEV_HOME/ossim/support/linux/service-wrapper-systemd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-systemd-template
+#install -p -m755 -D $OSSIM_SOURCE_ROOT/support/linux/etc/profile.d/ossim.sh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.sh
+#install -p -m755 -D $OSSIM_SOURCE_ROOT/support/linux/etc/profile.d/ossim.csh $OSSIM_INSTALL_PREFIX/etc/profile.d/ossim.csh
+#install -p -m755 -D $OSSIM_SOURCE_ROOT/support/linux/service-wrapper-initd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-initd-template
+#install -p -m755 -D $OSSIM_SOURCE_ROOT/support/linux/service-wrapper-systemd-template $OSSIM_INSTALL_PREFIX/share/ossim/templates/service-wrapper-systemd-template
 
 echo; echo "STATUS: Install completed successfully. Install located in $OSSIM_INSTALL_PREFIX"
 
@@ -91,7 +94,7 @@ chmod 755 ${OSSIM_INSTALL_PREFIX}/lib/systemd/system
 
 #install -d -m755 ${OSSIM_INSTALL_PREFIX}/etc/init.d
 #install -d -m755 ${OSSIM_INSTALL_PREFIX}/lib/systemd/system
-pushd $OSSIM_DEV_HOME/ossim/support/linux/
+pushd $OSSIM_SOURCE_ROOT/support/linux/
 app=jpip-server
 sed -e "s/{{program_name}}/${app}/g"  -e "s/{{program_user}}/omar/g" -e "s/{{program_group}}/omar/g" < service-wrapper-systemd-template >${OSSIM_INSTALL_PREFIX}/lib/systemd/system/${app}.service
 sed -e "s/{{program_name}}/${app}/g"  -e "s/{{program_user}}/omar/g" -e "s/{{program_group}}/omar/g" < service-wrapper-initd-template >${OSSIM_INSTALL_PREFIX}/etc/init.d/${app}

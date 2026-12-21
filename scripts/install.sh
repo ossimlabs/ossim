@@ -9,6 +9,6 @@ pushd $OSSIM_BUILD_DIR >/dev/null
 make install
 popd >/dev/null
 
-pushd $OSSIM_DEV_HOME/ossim
+pushd $OSSIM_SOURCE_ROOT
   
 popd
