@@ -3,6 +3,9 @@
 pushd $(dirname ${BASH_SOURCE[0]}) > /dev/null
 OSSIMCI_SCRIPT_DIR=`pwd -P`
 popd >/dev/null
+# The repository directory is not necessarily named "ossim" (a release tarball
+# unpacks to "ossim-<version>"), so resolve it from this script's location.
+OSSIM_SOURCE_ROOT=$( cd "$OSSIMCI_SCRIPT_DIR/.." && pwd -P )
 
 source $OSSIMCI_SCRIPT_DIR/ossim-env.sh
 
@@ -16,8 +19,8 @@ if [ "$BUILD_OMS" == "ON" ] ; then
    popd
 fi
 
-if [ -d $OSSIM_DEV_HOME/ossim ] ; then
-   pushd $OSSIM_DEV_HOME/ossim/scripts
+if [ -d $OSSIM_SOURCE_ROOT/scripts ] ; then
+   pushd $OSSIM_SOURCE_ROOT/scripts
    ./build.sh
    if [ $? -ne 0 ]; then
      echo; echo "ERROR: Build failed for OSSIM."

@@ -1,4 +1,13 @@
 ##################################################################################
+# Include directory of the source tree this file belongs to.  Resolved here, at
+# include time, because CMAKE_CURRENT_LIST_DIR inside a macro refers to the
+# caller.  The tree is not necessarily called "ossim" (a release tarball unpacks
+# to "ossim-<version>").
+##################################################################################
+GET_FILENAME_COMPONENT(OSSIM_COMMON_VARIABLES_SOURCE_INCLUDE_DIR
+                       "${CMAKE_CURRENT_LIST_DIR}/../../include" ABSOLUTE)
+
+##################################################################################
 # This currently sets up the options for the WARNING FLAGS for the compiler we are generating for.
 # Currently only have gnu
 ##################################################################################
@@ -267,7 +276,9 @@ MACRO(OSSIM_ADD_COMMON_SETTINGS)
       SET(CMAKE_INCLUDE_PATH "${CMAKE_INCLUDE_PATH};${OSSIM_DEPENDENCIES}/include;${OSSIM_DEPENDENCIES}/kakadu/include;${OSSIM_DEPENDENCIES}")
    ENDIF()
 #   SET(CMAKE_LIBRARY_PATH "${CMAKE_LIBRARY_PATH};/usr/lib;/usr/local/lib;/usr/lib64;/usr/lib/x86_64-linux-gnu")
-   SET(CMAKE_INCLUDE_PATH "${CMAKE_INCLUDE_PATH};${OSSIM_DEV_HOME}/ossim/include;/usr/include;/usr/local/include")
+   # OSSIM_COMMON_VARIABLES_SOURCE_INCLUDE_DIR is the include directory of the
+   # source tree this file belongs to, whatever that tree's directory is called.
+   SET(CMAKE_INCLUDE_PATH "${CMAKE_INCLUDE_PATH};${OSSIM_COMMON_VARIABLES_SOURCE_INCLUDE_DIR};${OSSIM_DEV_HOME}/ossim/include;/usr/include;/usr/local/include")
    
    #################################### ADd some common options for all modules to use ###################################
    OPTION(BUILD_OSSIM_VIDEO "Set to ON to build the video decoding library.  Use OFF to skip this module." OFF)
