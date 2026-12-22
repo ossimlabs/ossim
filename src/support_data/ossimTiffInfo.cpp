@@ -36,6 +36,7 @@
 #include <fstream>
 #include <iostream>
 #include <iomanip>
+#include <cstring>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -47,6 +48,11 @@ static const ossim_uint64 MAX_GEO_KEY_DIRECTORY_SHORTS = 4 * (65535 + 1);
 // Tag values larger than this are checked against the size of the stream
 // before memory is allocated for them.
 static const ossim_uint64 VALUE_SIZE_CHECK_THRESHOLD = 1024 * 1024;
+
+// All of the tag values read in one pass over a file may add up to at most
+// this many times the size of the stream, plus some slack for tiny files.
+static const ossim_uint64 VALUE_BUDGET_STREAM_MULTIPLE = 16;
+static const ossim_uint64 VALUE_BUDGET_SLACK = 16 * 1024 * 1024;
 
 // Static trace for debugging
 static ossimTrace traceDebug("ossimTiffInfo:debug");
@@ -237,6 +243,7 @@ ossim_uint16 ossimTiffInfo::getNumberOfIfds() const
          // Directory offsets already visited: a chain that loops back on itself
          // would otherwise never end.
          std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
             if (!visitedIfds.insert(seekOffset).second)
@@ -351,6 +358,7 @@ bool ossimTiffInfo::getTileInfo( ossim_uint32 ifdIndex,
          // Directory offsets already visited: a chain that loops back on itself
          // would otherwise never end.
          std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
             if (!visitedIfds.insert(seekOffset).second)
@@ -422,7 +430,7 @@ bool ossimTiffInfo::getTileInfo( ossim_uint32 ifdIndex,
                      
                         // Get the array size in bytes.
                         arraySizeInBytes = getArraySizeInBytes(count, type);
-                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes))
+                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
                         {
                            // The tag describes more data than the file holds: skip it.
                            arraySizeInBytes = 0;
@@ -683,6 +691,7 @@ bool ossimTiffInfo::getStripInfo( ossim_uint32 ifdIndex,
          // Directory offsets already visited: a chain that loops back on itself
          // would otherwise never end.
          std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
             if (!visitedIfds.insert(seekOffset).second)
@@ -754,7 +763,7 @@ bool ossimTiffInfo::getStripInfo( ossim_uint32 ifdIndex,
                      
                         // Get the array size in bytes.
                         arraySizeInBytes = getArraySizeInBytes(count, type);
-                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes))
+                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
                         {
                            // The tag describes more data than the file holds: skip it.
                            arraySizeInBytes = 0;
@@ -1094,6 +1103,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
    // Directory offsets already visited: a chain that loops back on itself
    // would otherwise never end.
    std::set<ossim_uint64> visitedIfds;
+   ValueBudget valueBudget; // limits the tag value bytes read in this pass
    while (seekOffset)
    {
       if (!visitedIfds.insert(seekOffset).second)
@@ -1203,7 +1213,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
          }
          // Get the array size in bytes.
          arraySizeInBytes = getArraySizeInBytes(count, type);
-         if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes))
+         if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
          {
             // The tag describes more data than the file holds: skip it.
             arraySizeInBytes = 0;
@@ -1595,6 +1605,7 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
    // Directory offsets already visited: a chain that loops back on itself
    // would otherwise never end.
    std::set<ossim_uint64> visitedIfds;
+   ValueBudget valueBudget; // limits the tag value bytes read in this pass
    while (seekOffset)
    {
       if (!visitedIfds.insert(seekOffset).second)
@@ -1706,7 +1717,7 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
 
          // Get the array size in bytes.
          arraySizeInBytes = getArraySizeInBytes(count, type);
-         if (arraySizeInBytes && !valueFitsInStream(inStr, arraySizeInBytes))
+         if (arraySizeInBytes && !valueFitsInStream(inStr, arraySizeInBytes, valueBudget))
          {
             // The tag describes more data than the file holds: skip it.
             arraySizeInBytes = 0;
@@ -2493,24 +2504,49 @@ ossim_uint64 ossimTiffInfo::getArraySizeInBytes(ossim_uint64 length,
 }
 
 bool ossimTiffInfo::valueFitsInStream(std::istream& str,
-                                      ossim_uint64 sizeInBytes) const
+                                      ossim_uint64 sizeInBytes,
+                                      ValueBudget& budget) const
 {
-   // Small values are the normal case and are not worth two seeks.
-   if (sizeInBytes <= VALUE_SIZE_CHECK_THRESHOLD)
+   if (!budget.initialized)
    {
-      return true;
+      // One pair of seeks per pass over the file, to learn how big it is.
+      const std::streampos pos = str.tellg();
+      str.seekg(0, std::ios_base::end);
+      const std::streampos endPos = str.tellg();
+      str.seekg(pos, std::ios_base::beg);
+
+      if (str.good() && (pos >= 0) && (endPos >= 0))
+      {
+         budget.streamSize = static_cast<ossim_uint64>(endPos);
+      }
+      else
+      {
+         str.clear();
+         str.seekg(pos, std::ios_base::beg);
+         budget.streamSize = 0;
+      }
+      budget.remaining =
+         (budget.streamSize * VALUE_BUDGET_STREAM_MULTIPLE) + VALUE_BUDGET_SLACK;
+      budget.initialized = true;
    }
 
-   const std::streampos pos = str.tellg();
-   str.seekg(0, std::ios_base::end);
-   const std::streampos endPos = str.tellg();
-   str.seekg(pos, std::ios_base::beg);
-
-   if (!str.good() || (pos < 0) || (endPos < 0))
+   // A single value can not be bigger than the stream it is read from.
+   if ((sizeInBytes > VALUE_SIZE_CHECK_THRESHOLD) && (sizeInBytes > budget.streamSize))
    {
       return false;
    }
-   return sizeInBytes <= static_cast<ossim_uint64>(endPos);
+
+   //---
+   // Nor can all of the values together be many times bigger than it: that
+   // only happens when tags point at the same bytes again and again, which
+   // makes reading a small file arbitrarily slow.
+   //---
+   if (sizeInBytes > budget.remaining)
+   {
+      return false;
+   }
+   budget.remaining -= sizeInBytes;
+   return true;
 }
 
 bool ossimTiffInfo::isGeoTagValueUsable(ossim_uint16 tag,
@@ -2646,6 +2682,27 @@ void ossimTiffInfo::getArrayValue(
    v = p[position];
 }
 
+template <class T>
+bool ossimTiffInfo::getArrayValue(
+    T &v,
+    ossim_uint8 *array,
+    ossim_uint64 position,
+    ossim_uint64 arraySizeInBytes) const
+{
+   //---
+   // The array holds arraySizeInBytes bytes, sized from the type the tag
+   // declared.  The caller reads it as T, which may be wider than that type,
+   // so check that the element asked for is really there.
+   //---
+   v = T();
+   if (!array || (position >= (arraySizeInBytes / sizeof(T))))
+   {
+      return false;
+   }
+   std::memcpy(&v, array + (position * sizeof(T)), sizeof(T));
+   return true;
+}
+
 std::ostream &ossimTiffInfo::print(std::ostream &out,
                                    const std::string &prefix,
                                    ossim_uint64 tagIdx,
@@ -2710,7 +2767,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
             out << prefix << "compression: ";
 
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
 
             out << s << "\n";
             out << prefix << "compression_string: ";
@@ -2768,7 +2825,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          if ((count == 1) && (type == ossim::TIFF_SHORT))
          {
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
 
             ossimTiffPhotoInterpLut lut;
@@ -2784,7 +2841,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "fill_order: ";
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
          }
          break;
@@ -2832,7 +2889,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       case ossim::TIFFTAG_ORIENTATION: // tag 274
       {
          ossim_uint16 code;
-         getArrayValue(code, valueArray, 0);
+         getArrayValue(code, valueArray, 0, arraySizeInBytes);
          printOrientation(out, prefix, code);
          break;
       }
@@ -2900,7 +2957,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "planar_configuration: ";
             ossim_uint16 v;
-            getArrayValue(v, valueArray, 0);
+            getArrayValue(v, valueArray, 0, arraySizeInBytes);
             out << v << "\n";
             
             out << prefix << "planar_configuration_string: ";
@@ -2924,7 +2981,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       {
          out << prefix << "resolution_units: ";
          ossim_uint16 v;
-         getArrayValue(v, valueArray, 0);
+         getArrayValue(v, valueArray, 0, arraySizeInBytes);
          if (v == 2)
          {
             out << "inch\n";
@@ -2946,10 +3003,10 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "page_number: ";
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
             out << prefix << "total_pages: ";
-            getArrayValue(s, valueArray, 1);
+            getArrayValue(s, valueArray, 1, arraySizeInBytes);
             out << s << "\n";
          }
          break;
@@ -3054,7 +3111,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "subimage_descriptor: ";
             ossim_uint64 v;
-            getArrayValue(v, valueArray, 0);
+            getArrayValue(v, valueArray, 0, arraySizeInBytes);
             out << v << "\n";
          }
          else
@@ -3067,7 +3124,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       {
          out << prefix << "extra_samples: ";
          ossim_uint16 v;
-         getArrayValue(v, valueArray, 0);
+         getArrayValue(v, valueArray, 0, arraySizeInBytes);
          switch (v)
          {
             case 1:
@@ -3111,7 +3168,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
             out << prefix << s.str() << ": ";
 
             ossim_uint16 v;
-            getArrayValue(v, valueArray, i);
+            getArrayValue(v, valueArray, i, arraySizeInBytes);
             switch (v)
             {
                case ossim::SAMPLEFORMAT_UINT:
