@@ -222,6 +222,27 @@ public:
                               ossim_int8*    geoAsciiBlock) const;
 
    /**
+    * @brief Checks that the value of a GeoTIFF tag can be read the way this
+    * class reads it.
+    *
+    * The value array of a tag is sized from the data type the tag declares.
+    * The GeoKeyDirectory (34735), GeoDoubleParams (34736) and GeoAsciiParams
+    * (34737) values are then read as shorts, doubles and chars, so a tag that
+    * declares a type of a different width must not be used.  The key directory
+    * is also limited to 4 * 65536 shorts, the most its own one short key count
+    * can describe.
+    *
+    * @param tag One of the three GeoTIFF tags above.
+    * @param type The data type the tag declares, e.g. ossim::TIFF_SHORT.
+    * @param count The number of values the tag declares.
+    * @return true if the value can be used; false if it must be skipped or
+    * if tag is not one of the three GeoTIFF tags.
+    */
+   bool isGeoTagValueUsable(ossim_uint16 tag,
+                            ossim_uint16 type,
+                            ossim_uint64 count) const;
+
+   /**
     * @brief Prints tag 50844
     *
     * Note: This is in RPC00B polynomial format.
@@ -277,6 +298,19 @@ private:
    
    ossim_uint64 getArraySizeInBytes(ossim_uint64 length,
                                     ossim_uint16 type) const;
+
+   /**
+    * @brief Checks that a tag value of sizeInBytes could be held by the
+    * stream it is read from.
+    *
+    * The size comes from the count and type the tag declares.  Values of up
+    * to one megabyte are accepted without looking; a larger value must not be
+    * bigger than the whole stream, otherwise the tag is damaged or hostile
+    * and no memory is allocated for it.  The stream position is preserved.
+    *
+    * @return true if the value can be read, false if not.
+    */
+   bool valueFitsInStream(std::istream& str, ossim_uint64 sizeInBytes) const;
    
    /**
     * @return The byte size of each tiff type or 0 if unhandled.
