@@ -94,16 +94,24 @@ bool ossimRangeDomeTileSource::open()
 #endif
 
    ossimString dome_spec;
-   ossim_uint32 sizeOfMagic = (ossim_uint32)OSSIM_RANGE_DOME_SPEC_MAGIC_NUMBER.size();
-   char* magic_number = new char [ sizeOfMagic ];
+   const std::string& expectedMagic = OSSIM_RANGE_DOME_SPEC_MAGIC_NUMBER.string();
 
    // Open the CSV and check proper file type:
    ifstream indata (theImageFile.chars());
    if (indata.fail())
       return false;
-   indata.read(magic_number, sizeOfMagic);
 
-   if (indata.eof() || indata.fail() || (OSSIM_RANGE_DOME_SPEC_MAGIC_NUMBER != magic_number))
+   //---
+   // Read exactly as many bytes as the magic number has and compare them as a
+   // sized string.  The bytes from the file are not null terminated, so they
+   // must not be handed to anything that expects a C string.
+   //---
+   std::string magic_number(expectedMagic.size(), '\0');
+   indata.read(&magic_number[0], static_cast<std::streamsize>(magic_number.size()));
+
+   if (indata.eof() || indata.fail() ||
+       (static_cast<std::string::size_type>(indata.gcount()) != magic_number.size()) ||
+       (magic_number != expectedMagic))
       return false;
 
    // loop over each record/dome spec:
