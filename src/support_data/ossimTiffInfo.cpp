@@ -36,8 +36,23 @@
 #include <fstream>
 #include <iostream>
 #include <iomanip>
+#include <cstring>
 #include <limits>
+#include <set>
 #include <sstream>
+
+// Longest possible GeoKey directory, in shorts: four per key, and the key
+// count is itself a single short in the directory header.
+static const ossim_uint64 MAX_GEO_KEY_DIRECTORY_SHORTS = 4 * (65535 + 1);
+
+// Tag values larger than this are checked against the size of the stream
+// before memory is allocated for them.
+static const ossim_uint64 VALUE_SIZE_CHECK_THRESHOLD = 1024 * 1024;
+
+// All of the tag values read in one pass over a file may add up to at most
+// this many times the size of the stream, plus some slack for tiny files.
+static const ossim_uint64 VALUE_BUDGET_STREAM_MULTIPLE = 16;
+static const ossim_uint64 VALUE_BUDGET_SLACK = 16 * 1024 * 1024;
 
 // Static trace for debugging
 static ossimTrace traceDebug("ossimTiffInfo:debug");
@@ -225,8 +240,17 @@ ossim_uint16 ossimTiffInfo::getNumberOfIfds() const
       if (getOffset(seekOffset, *m_inputStream, version) == true)
       {
          // Image File Directory (IFD) loop.
+         // Directory offsets already visited: a chain that loops back on itself
+         // would otherwise never end.
+         std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
+            if (!visitedIfds.insert(seekOffset).second)
+            {
+               break;
+            }
+
             // Seek to the image file directory.
             m_inputStream->seekg(seekOffset, std::ios_base::beg);
             if ( m_inputStream->fail() )
@@ -331,8 +355,17 @@ bool ossimTiffInfo::getTileInfo( ossim_uint32 ifdIndex,
       {
          // Image File Directory (IFD) loop.
          ossim_uint32 currentIfd = 0;
+         // Directory offsets already visited: a chain that loops back on itself
+         // would otherwise never end.
+         std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
+            if (!visitedIfds.insert(seekOffset).second)
+            {
+               break;
+            }
+
             // Seek to the image file directory.
             m_inputStream->seekg(seekOffset, std::ios_base::beg);
             if ( m_inputStream->fail() )
@@ -397,6 +430,11 @@ bool ossimTiffInfo::getTileInfo( ossim_uint32 ifdIndex,
                      
                         // Get the array size in bytes.
                         arraySizeInBytes = getArraySizeInBytes(count, type);
+                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
+                        {
+                           // The tag describes more data than the file holds: skip it.
+                           arraySizeInBytes = 0;
+                        }
                         if (arraySizeInBytes == 0)
                         {
                            //---
@@ -451,6 +489,14 @@ bool ossimTiffInfo::getTileInfo( ossim_uint32 ifdIndex,
                            swapBytes(valueArray, type, count);
                         }
                      
+                        if ( !valueArray && count )
+                        {
+                           // The value was skipped above (unhandled type or
+                           // a count the file can not hold), so there is
+                           // nothing to copy from.
+                           continue;
+                        }
+
                         if ( tag == ossim::TIFFTAG_TILEOFFSETS )
                         {
                            offsets.resize( count );
@@ -642,8 +688,17 @@ bool ossimTiffInfo::getStripInfo( ossim_uint32 ifdIndex,
       {
          // Image File Directory (IFD) loop.
          ossim_uint32 currentIfd = 0;
+         // Directory offsets already visited: a chain that loops back on itself
+         // would otherwise never end.
+         std::set<ossim_uint64> visitedIfds;
+         ValueBudget valueBudget; // limits the tag value bytes read in this pass
          while( seekOffset )
          {
+            if (!visitedIfds.insert(seekOffset).second)
+            {
+               break;
+            }
+
             // Seek to the image file directory.
             m_inputStream->seekg(seekOffset, std::ios_base::beg);
             if ( m_inputStream->fail() )
@@ -708,6 +763,11 @@ bool ossimTiffInfo::getStripInfo( ossim_uint32 ifdIndex,
                      
                         // Get the array size in bytes.
                         arraySizeInBytes = getArraySizeInBytes(count, type);
+                        if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
+                        {
+                           // The tag describes more data than the file holds: skip it.
+                           arraySizeInBytes = 0;
+                        }
                         if (arraySizeInBytes == 0)
                         {
                            //---
@@ -762,6 +822,14 @@ bool ossimTiffInfo::getStripInfo( ossim_uint32 ifdIndex,
                            swapBytes(valueArray, type, count);
                         }
                      
+                        if ( !valueArray && count )
+                        {
+                           // The value was skipped above (unhandled type or
+                           // a count the file can not hold), so there is
+                           // nothing to copy from.
+                           continue;
+                        }
+
                         if ( tag == ossim::TIFFTAG_STRIPOFFSETS )
                         {
                            offsets.resize( count );
@@ -1032,8 +1100,17 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
 
    // Image File Directory (IFD) loop.
    ossim_int32 ifdIndex = 0;
+   // Directory offsets already visited: a chain that loops back on itself
+   // would otherwise never end.
+   std::set<ossim_uint64> visitedIfds;
+   ValueBudget valueBudget; // limits the tag value bytes read in this pass
    while (seekOffset)
    {
+      if (!visitedIfds.insert(seekOffset).second)
+      {
+         break;
+      }
+
       // directory prefix for prints.
       std::string prefix = "tiff.";
       getDirPrefix(ifdIndex, prefix);
@@ -1136,6 +1213,11 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
          }
          // Get the array size in bytes.
          arraySizeInBytes = getArraySizeInBytes(count, type);
+         if (arraySizeInBytes && !valueFitsInStream(*m_inputStream, arraySizeInBytes, valueBudget))
+         {
+            // The tag describes more data than the file holds: skip it.
+            arraySizeInBytes = 0;
+         }
          if (arraySizeInBytes == 0)
          {
             //---
@@ -1209,8 +1291,24 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoKeyBlock;
             }
-            geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
-            geoKeyLength = count;
+            //---
+            // Only keep the block if the tag's data type really is two bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            // The directory header holds the key count in one short, so a
+            // directory can not be longer than 4 * (65535 + 1) shorts.
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
+               geoKeyLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoKeyBlock = 0;
+               geoKeyLength = 0;
+            }
          }
          else if (tag == ossim::GEO_DOUBLE_PARAMS_TAG)
          {
@@ -1219,8 +1317,22 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoDoubleBlock;
             }
-            geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
-            geoDoubleLength = count;
+            //---
+            // Only keep the block if the tag's data type really is eight bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
+               geoDoubleLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoDoubleBlock = 0;
+               geoDoubleLength = 0;
+            }
          }
          else if (tag == ossim::GEO_ASCII_PARAMS_TAG)
          {
@@ -1229,8 +1341,22 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoAsciiBlock;
             }
-            geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
-            geoAsciiLength = count;
+            //---
+            // Only keep the block if the tag's data type really is one byte wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
+               geoAsciiLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoAsciiBlock = 0;
+               geoAsciiLength = 0;
+            }
          }
          else
          {
@@ -1476,8 +1602,17 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
    outStr << std::setprecision(15);
    // Image File Directory (IFD) loop.
    ossim_int32 ifdIndex = 0;
+   // Directory offsets already visited: a chain that loops back on itself
+   // would otherwise never end.
+   std::set<ossim_uint64> visitedIfds;
+   ValueBudget valueBudget; // limits the tag value bytes read in this pass
    while (seekOffset)
    {
+      if (!visitedIfds.insert(seekOffset).second)
+      {
+         break;
+      }
+
       // directory prefix for prints.
       std::string prefix = "tiff.";
       getDirPrefix(ifdIndex, prefix);
@@ -1582,6 +1717,11 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
 
          // Get the array size in bytes.
          arraySizeInBytes = getArraySizeInBytes(count, type);
+         if (arraySizeInBytes && !valueFitsInStream(inStr, arraySizeInBytes, valueBudget))
+         {
+            // The tag describes more data than the file holds: skip it.
+            arraySizeInBytes = 0;
+         }
          if (arraySizeInBytes == 0)
          {
             //---
@@ -1651,20 +1791,76 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
          if (tag == ossim::GEO_KEY_DIRECTORY_TAG)
          {
             // tag 34735 save for printGeoKeys
-            geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
-            geoKeyLength = count;
+            if (geoKeyBlock)
+            {
+               delete[] geoKeyBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is two bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            // The directory header holds the key count in one short, so a
+            // directory can not be longer than 4 * (65535 + 1) shorts.
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
+               geoKeyLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoKeyBlock = 0;
+               geoKeyLength = 0;
+            }
          }
          else if (tag == ossim::GEO_DOUBLE_PARAMS_TAG)
          {
             // tag 34736 save for printGeoKeys
-            geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
-            geoDoubleLength = count;
+            if (geoDoubleBlock)
+            {
+               delete[] geoDoubleBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is eight bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
+               geoDoubleLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoDoubleBlock = 0;
+               geoDoubleLength = 0;
+            }
          }
          else if (tag == ossim::GEO_ASCII_PARAMS_TAG)
          {
             // tag 34737 save for printGeoKeys
-            geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
-            geoAsciiLength = count;
+            if (geoAsciiBlock)
+            {
+               delete[] geoAsciiBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is one byte wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && isGeoTagValueUsable(tag, type, count))
+            {
+               geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
+               geoAsciiLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoAsciiBlock = 0;
+               geoAsciiLength = 0;
+            }
          }
          else
          {
@@ -2307,6 +2503,81 @@ ossim_uint64 ossimTiffInfo::getArraySizeInBytes(ossim_uint64 length,
    return length * byteSize;
 }
 
+bool ossimTiffInfo::valueFitsInStream(std::istream& str,
+                                      ossim_uint64 sizeInBytes,
+                                      ValueBudget& budget) const
+{
+   if (!budget.initialized)
+   {
+      // One pair of seeks per pass over the file, to learn how big it is.
+      const std::streampos pos = str.tellg();
+      str.seekg(0, std::ios_base::end);
+      const std::streampos endPos = str.tellg();
+      str.seekg(pos, std::ios_base::beg);
+
+      if (str.good() && (pos >= 0) && (endPos >= 0))
+      {
+         budget.streamSize = static_cast<ossim_uint64>(endPos);
+      }
+      else
+      {
+         str.clear();
+         str.seekg(pos, std::ios_base::beg);
+         budget.streamSize = 0;
+      }
+      budget.remaining =
+         (budget.streamSize * VALUE_BUDGET_STREAM_MULTIPLE) + VALUE_BUDGET_SLACK;
+      budget.initialized = true;
+   }
+
+   // A single value can not be bigger than the stream it is read from.
+   if ((sizeInBytes > VALUE_SIZE_CHECK_THRESHOLD) && (sizeInBytes > budget.streamSize))
+   {
+      return false;
+   }
+
+   //---
+   // Nor can all of the values together be many times bigger than it: that
+   // only happens when tags point at the same bytes again and again, which
+   // makes reading a small file arbitrarily slow.
+   //---
+   if (sizeInBytes > budget.remaining)
+   {
+      return false;
+   }
+   budget.remaining -= sizeInBytes;
+   return true;
+}
+
+bool ossimTiffInfo::isGeoTagValueUsable(ossim_uint16 tag,
+                                        ossim_uint16 type,
+                                        ossim_uint64 count) const
+{
+   const ossim_uint16 elementSize = getTypeByteSize(type);
+
+   switch (tag)
+   {
+      case ossim::GEO_KEY_DIRECTORY_TAG: // tag 34735, read as shorts
+      {
+         return (elementSize == sizeof(ossim_uint16)) &&
+                (count <= MAX_GEO_KEY_DIRECTORY_SHORTS);
+      }
+      case ossim::GEO_DOUBLE_PARAMS_TAG: // tag 34736, read as doubles
+      {
+         return (elementSize == sizeof(ossim_float64));
+      }
+      case ossim::GEO_ASCII_PARAMS_TAG: // tag 34737, read as chars
+      {
+         return (elementSize == sizeof(ossim_int8));
+      }
+      default:
+      {
+         break;
+      }
+   }
+   return false;
+}
+
 ossim_uint16 ossimTiffInfo::getTypeByteSize(ossim_uint16 type) const
 {
    ossim_uint16 result = 0;
@@ -2411,6 +2682,27 @@ void ossimTiffInfo::getArrayValue(
    v = p[position];
 }
 
+template <class T>
+bool ossimTiffInfo::getArrayValue(
+    T &v,
+    ossim_uint8 *array,
+    ossim_uint64 position,
+    ossim_uint64 arraySizeInBytes) const
+{
+   //---
+   // The array holds arraySizeInBytes bytes, sized from the type the tag
+   // declared.  The caller reads it as T, which may be wider than that type,
+   // so check that the element asked for is really there.
+   //---
+   v = T();
+   if (!array || (position >= (arraySizeInBytes / sizeof(T))))
+   {
+      return false;
+   }
+   std::memcpy(&v, array + (position * sizeof(T)), sizeof(T));
+   return true;
+}
+
 std::ostream &ossimTiffInfo::print(std::ostream &out,
                                    const std::string &prefix,
                                    ossim_uint64 tagIdx,
@@ -2475,7 +2767,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
             out << prefix << "compression: ";
 
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
 
             out << s << "\n";
             out << prefix << "compression_string: ";
@@ -2533,7 +2825,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          if ((count == 1) && (type == ossim::TIFF_SHORT))
          {
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
 
             ossimTiffPhotoInterpLut lut;
@@ -2549,7 +2841,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "fill_order: ";
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
          }
          break;
@@ -2597,7 +2889,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       case ossim::TIFFTAG_ORIENTATION: // tag 274
       {
          ossim_uint16 code;
-         getArrayValue(code, valueArray, 0);
+         getArrayValue(code, valueArray, 0, arraySizeInBytes);
          printOrientation(out, prefix, code);
          break;
       }
@@ -2665,7 +2957,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "planar_configuration: ";
             ossim_uint16 v;
-            getArrayValue(v, valueArray, 0);
+            getArrayValue(v, valueArray, 0, arraySizeInBytes);
             out << v << "\n";
             
             out << prefix << "planar_configuration_string: ";
@@ -2689,7 +2981,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       {
          out << prefix << "resolution_units: ";
          ossim_uint16 v;
-         getArrayValue(v, valueArray, 0);
+         getArrayValue(v, valueArray, 0, arraySizeInBytes);
          if (v == 2)
          {
             out << "inch\n";
@@ -2711,10 +3003,10 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "page_number: ";
             ossim_uint16 s;
-            getArrayValue(s, valueArray, 0);
+            getArrayValue(s, valueArray, 0, arraySizeInBytes);
             out << s << "\n";
             out << prefix << "total_pages: ";
-            getArrayValue(s, valueArray, 1);
+            getArrayValue(s, valueArray, 1, arraySizeInBytes);
             out << s << "\n";
          }
          break;
@@ -2819,7 +3111,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             out << prefix << "subimage_descriptor: ";
             ossim_uint64 v;
-            getArrayValue(v, valueArray, 0);
+            getArrayValue(v, valueArray, 0, arraySizeInBytes);
             out << v << "\n";
          }
          else
@@ -2832,7 +3124,7 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
       {
          out << prefix << "extra_samples: ";
          ossim_uint16 v;
-         getArrayValue(v, valueArray, 0);
+         getArrayValue(v, valueArray, 0, arraySizeInBytes);
          switch (v)
          {
             case 1:
@@ -2865,8 +3157,20 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             printArray(out, type, count, valueArray);
          }
-         for (ossim_uint64 i = 0; i < count; ++i)
+         //---
+         // One value per sample, and SamplesPerPixel is itself a short, so
+         // there can not be more than 65535 of them.  Stop as well at the
+         // first value the array does not hold.
+         //---
+         const ossim_uint64 MAX_SAMPLE_FORMATS = 65535;
+         for (ossim_uint64 i = 0; (i < count) && (i < MAX_SAMPLE_FORMATS); ++i)
          {
+            ossim_uint16 v;
+            if (!getArrayValue(v, valueArray, i, arraySizeInBytes))
+            {
+               break;
+            }
+
             std::ostringstream s;
             s << "sample_format_string";
             if (count > 1)
@@ -2875,8 +3179,6 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
             }
             out << prefix << s.str() << ": ";
 
-            ossim_uint16 v;
-            getArrayValue(v, valueArray, i);
             switch (v)
             {
                case ossim::SAMPLEFORMAT_UINT:
@@ -3432,9 +3734,9 @@ std::ostream &ossimTiffInfo::printGeoKeys(
       // Length passed in is the total number of shorts in the geo key
       // directory.  Each key has four short values; hence, "length/4".
       //---
-      ossim_int32 index = 0;
-      ossim_int32 tagCount = static_cast<ossim_int32>(geoKeyLength / 4);
-      for (ossim_int32 i = 0; i < tagCount; ++i)
+      ossim_uint64 index = 0;
+      const ossim_uint64 tagCount = geoKeyLength / 4;
+      for (ossim_uint64 i = 0; i < tagCount; ++i)
       {
          //---
          // Each key contains four unsigned shorts:
@@ -3972,7 +4274,7 @@ std::ostream &ossimTiffInfo::printGeoKeys(
 
          } // matches: switch(key)
 
-      } //  for (ossim_int32 i = 0; i < tagCount; ++i)
+      } //  for (ossim_uint64 i = 0; i < tagCount; ++i)
 
       if (traceDebug())
       {

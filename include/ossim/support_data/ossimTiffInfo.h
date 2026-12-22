@@ -222,6 +222,27 @@ public:
                               ossim_int8*    geoAsciiBlock) const;
 
    /**
+    * @brief Checks that the value of a GeoTIFF tag can be read the way this
+    * class reads it.
+    *
+    * The value array of a tag is sized from the data type the tag declares.
+    * The GeoKeyDirectory (34735), GeoDoubleParams (34736) and GeoAsciiParams
+    * (34737) values are then read as shorts, doubles and chars, so a tag that
+    * declares a type of a different width must not be used.  The key directory
+    * is also limited to 4 * 65536 shorts, the most its own one short key count
+    * can describe.
+    *
+    * @param tag One of the three GeoTIFF tags above.
+    * @param type The data type the tag declares, e.g. ossim::TIFF_SHORT.
+    * @param count The number of values the tag declares.
+    * @return true if the value can be used; false if it must be skipped or
+    * if tag is not one of the three GeoTIFF tags.
+    */
+   bool isGeoTagValueUsable(ossim_uint16 tag,
+                            ossim_uint16 type,
+                            ossim_uint64 count) const;
+
+   /**
     * @brief Prints tag 50844
     *
     * Note: This is in RPC00B polynomial format.
@@ -277,6 +298,33 @@ private:
    
    ossim_uint64 getArraySizeInBytes(ossim_uint64 length,
                                     ossim_uint16 type) const;
+
+   /** @brief Running limits for the tag values read in one pass over a file. */
+   struct ValueBudget
+   {
+      ValueBudget() : initialized(false), streamSize(0), remaining(0) {}
+      bool         initialized; // false until the stream size has been read
+      ossim_uint64 streamSize;  // size of the stream in bytes
+      ossim_uint64 remaining;   // value bytes that may still be read
+   };
+
+   /**
+    * @brief Checks that a tag value of sizeInBytes may be read from the
+    * stream.
+    *
+    * The size comes from the count and type the tag declares.  A value of
+    * more than one megabyte must not be bigger than the whole stream, and all
+    * of the values read in one pass must not add up to more than 16 times the
+    * stream size plus 16 megabytes; otherwise the tag is damaged or hostile
+    * and is skipped without allocating memory for it.  The stream position is
+    * preserved.
+    *
+    * @param budget Limits for this pass; charged with sizeInBytes on success.
+    * @return true if the value can be read, false if not.
+    */
+   bool valueFitsInStream(std::istream& str,
+                          ossim_uint64 sizeInBytes,
+                          ValueBudget& budget) const;
    
    /**
     * @return The byte size of each tiff type or 0 if unhandled.
@@ -294,6 +342,17 @@ private:
    template <class T> void getArrayValue(T& v,
                                          ossim_uint8* array,
                                          ossim_uint64 position) const;
+
+   /**
+    * @brief Bounds checked form of getArrayValue.
+    * @param arraySizeInBytes Size of array in bytes.
+    * @return true if v was read; false, with v zeroed, if position is past
+    * the end of the array when it is read as T.
+    */
+   template <class T> bool getArrayValue(T& v,
+                                         ossim_uint8* array,
+                                         ossim_uint64 position,
+                                         ossim_uint64 arraySizeInBytes) const;
    
    std::ostream& print(std::ostream& out,
                        const std::string&  prefix,
