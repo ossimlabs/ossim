@@ -1209,8 +1209,22 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoKeyBlock;
             }
-            geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
-            geoKeyLength = count;
+            //---
+            // Only keep the block if the tag's data type really is two bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)))
+            {
+               geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
+               geoKeyLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoKeyBlock = 0;
+               geoKeyLength = 0;
+            }
          }
          else if (tag == ossim::GEO_DOUBLE_PARAMS_TAG)
          {
@@ -1219,8 +1233,22 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoDoubleBlock;
             }
-            geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
-            geoDoubleLength = count;
+            //---
+            // Only keep the block if the tag's data type really is eight bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_float64)))
+            {
+               geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
+               geoDoubleLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoDoubleBlock = 0;
+               geoDoubleLength = 0;
+            }
          }
          else if (tag == ossim::GEO_ASCII_PARAMS_TAG)
          {
@@ -1229,8 +1257,22 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             {
                delete[] geoAsciiBlock;
             }
-            geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
-            geoAsciiLength = count;
+            //---
+            // Only keep the block if the tag's data type really is one byte wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_int8)))
+            {
+               geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
+               geoAsciiLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoAsciiBlock = 0;
+               geoAsciiLength = 0;
+            }
          }
          else
          {
@@ -1651,20 +1693,74 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
          if (tag == ossim::GEO_KEY_DIRECTORY_TAG)
          {
             // tag 34735 save for printGeoKeys
-            geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
-            geoKeyLength = count;
+            if (geoKeyBlock)
+            {
+               delete[] geoKeyBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is two bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)))
+            {
+               geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
+               geoKeyLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoKeyBlock = 0;
+               geoKeyLength = 0;
+            }
          }
          else if (tag == ossim::GEO_DOUBLE_PARAMS_TAG)
          {
             // tag 34736 save for printGeoKeys
-            geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
-            geoDoubleLength = count;
+            if (geoDoubleBlock)
+            {
+               delete[] geoDoubleBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is eight bytes wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_float64)))
+            {
+               geoDoubleBlock = reinterpret_cast<ossim_float64 *>(valueArray);
+               geoDoubleLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoDoubleBlock = 0;
+               geoDoubleLength = 0;
+            }
          }
          else if (tag == ossim::GEO_ASCII_PARAMS_TAG)
          {
             // tag 34737 save for printGeoKeys
-            geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
-            geoAsciiLength = count;
+            if (geoAsciiBlock)
+            {
+               delete[] geoAsciiBlock;
+            }
+            //---
+            // Only keep the block if the tag's data type really is one byte wide;
+            // the array was sized from the declared type, so reading it as
+            // anything wider would run past the end of it.
+            //---
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_int8)))
+            {
+               geoAsciiBlock = reinterpret_cast<ossim_int8 *>(valueArray);
+               geoAsciiLength = count;
+            }
+            else
+            {
+               delete[] valueArray;
+               geoAsciiBlock = 0;
+               geoAsciiLength = 0;
+            }
          }
          else
          {

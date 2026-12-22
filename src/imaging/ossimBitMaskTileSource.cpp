@@ -95,10 +95,29 @@ bool ossimBitMaskTileSource::open()
    {
       // This is a next-generation mask file with header:
       fileStream >> theStartingResLevel >> num_res_levels;
+
+      //---
+      // The level count comes from the file.  Each level halves the one
+      // before it, so a real mask can not have more levels than an image
+      // dimension has bits; anything else is a damaged or hostile header and
+      // is left to the "invalid header" check below.
+      //---
+      const int MAX_MASK_RES_LEVELS = 32;
+      if (fileStream.fail() || (num_res_levels < 1) || (num_res_levels > MAX_MASK_RES_LEVELS))
+      {
+         num_res_levels = 0;
+      }
       for (int r=0; r<num_res_levels; r++)
       {
          ossimIpt buffer_size;
          fileStream >> buffer_size.x >> buffer_size.y;
+         if (fileStream.fail())
+         {
+            // Header ended before all of the level sizes were read.
+            m_bufferSizes.clear();
+            num_res_levels = 0;
+            break;
+         }
          m_bufferSizes.push_back(buffer_size);
       }
       fileStream >> space;
