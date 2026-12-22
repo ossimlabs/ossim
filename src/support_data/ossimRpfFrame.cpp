@@ -390,7 +390,14 @@ bool ossimRpfFrame::fillSubFrameBuffer(ossim_uint8* buffer,
                                                 col);
          offset += bytes;
       }
-      
+
+      // The callers pass a buffer of (64*64*12)/8 = 6144 bytes (one CADRG/CIB
+      // subframe). The size computed above comes from the frame header.
+      if ((bytesPerSubframe == 0) || (bytesPerSubframe > ((64*64*12)/8)))
+      {
+         return false;
+      }
+
       // now since we have the adjustment and we got to this point then
       // we can read in the data into the destination buffer.
       ifstream in(theFilename.c_str(), ios::in|ios::binary);

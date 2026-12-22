@@ -144,8 +144,31 @@ bool ossimBitMaskTileSource::open()
    // Good to go, Need to now establish sizes for and offsets to each res level:
    for (int r=0; r<num_res_levels; ++r)
    {
+      // The sizes come from the file: compute the byte count in 64 bits and
+      // refuse a level that is larger than what is left in the file.
+      if ((m_bufferSizes[r].x <= 0) || (m_bufferSizes[r].y <= 0))
+      {
+         fileStream.close();
+         close();
+         return false;
+      }
+      const ossim_uint64 size = (ossim_uint64)m_bufferSizes[r].x * (ossim_uint64)m_bufferSizes[r].y;
+      const std::streampos pos = fileStream.tellg();
+      fileStream.seekg(0, ios::end);
+      const std::streampos endPos = fileStream.tellg();
+      fileStream.seekg(pos);
+      if (!fileStream.good() || (pos < 0) || (endPos < pos) || (size > (ossim_uint64)(endPos - pos)))
+      {
+         ossimNotify(ossimNotifyLevel_FATAL)
+            << MODULE << " ERROR:\nMask file <" << theImageFile << "> is shorter than its header says."
+            << std::endl;
+         fileStream.close();
+         close();
+         return false;
+      }
+      
       // Allocate buffer for this res level:
-      ossim_uint32 size = m_bufferSizes[r].x * m_bufferSizes[r].y; 
+      // ossim_uint32 size = m_bufferSizes[r].x * m_bufferSizes[r].y; 
       ossim_uint8* buffer = new ossim_uint8[size];
       m_buffers.push_back((ossim_uint8*) buffer);
 
