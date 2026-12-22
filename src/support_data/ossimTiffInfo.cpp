@@ -39,6 +39,10 @@
 #include <limits>
 #include <sstream>
 
+// Longest possible GeoKey directory, in shorts: four per key, and the key
+// count is itself a single short in the directory header.
+static const ossim_uint64 MAX_GEO_KEY_DIRECTORY_SHORTS = 4 * (65535 + 1);
+
 // Static trace for debugging
 static ossimTrace traceDebug("ossimTiffInfo:debug");
 static ossimTrace traceDump("ossimTiffInfo:dump"); // This will dump offsets.
@@ -1214,7 +1218,10 @@ std::ostream &ossimTiffInfo::print(std::ostream &out) const
             // the array was sized from the declared type, so reading it as
             // anything wider would run past the end of it.
             //---
-            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)))
+            // The directory header holds the key count in one short, so a
+            // directory can not be longer than 4 * (65535 + 1) shorts.
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)) &&
+                (count <= MAX_GEO_KEY_DIRECTORY_SHORTS))
             {
                geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
                geoKeyLength = count;
@@ -1702,7 +1709,10 @@ std::ostream &ossimTiffInfo::print(std::istream &inStr,
             // the array was sized from the declared type, so reading it as
             // anything wider would run past the end of it.
             //---
-            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)))
+            // The directory header holds the key count in one short, so a
+            // directory can not be longer than 4 * (65535 + 1) shorts.
+            if (valueArray && (getTypeByteSize(type) == sizeof(ossim_uint16)) &&
+                (count <= MAX_GEO_KEY_DIRECTORY_SHORTS))
             {
                geoKeyBlock = reinterpret_cast<ossim_uint16 *>(valueArray);
                geoKeyLength = count;
@@ -3528,9 +3538,9 @@ std::ostream &ossimTiffInfo::printGeoKeys(
       // Length passed in is the total number of shorts in the geo key
       // directory.  Each key has four short values; hence, "length/4".
       //---
-      ossim_int32 index = 0;
-      ossim_int32 tagCount = static_cast<ossim_int32>(geoKeyLength / 4);
-      for (ossim_int32 i = 0; i < tagCount; ++i)
+      ossim_uint64 index = 0;
+      const ossim_uint64 tagCount = geoKeyLength / 4;
+      for (ossim_uint64 i = 0; i < tagCount; ++i)
       {
          //---
          // Each key contains four unsigned shorts:
@@ -4068,7 +4078,7 @@ std::ostream &ossimTiffInfo::printGeoKeys(
 
          } // matches: switch(key)
 
-      } //  for (ossim_int32 i = 0; i < tagCount; ++i)
+      } //  for (ossim_uint64 i = 0; i < tagCount; ++i)
 
       if (traceDebug())
       {
