@@ -3157,8 +3157,20 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
          {
             printArray(out, type, count, valueArray);
          }
-         for (ossim_uint64 i = 0; i < count; ++i)
+         //---
+         // One value per sample, and SamplesPerPixel is itself a short, so
+         // there can not be more than 65535 of them.  Stop as well at the
+         // first value the array does not hold.
+         //---
+         const ossim_uint64 MAX_SAMPLE_FORMATS = 65535;
+         for (ossim_uint64 i = 0; (i < count) && (i < MAX_SAMPLE_FORMATS); ++i)
          {
+            ossim_uint16 v;
+            if (!getArrayValue(v, valueArray, i, arraySizeInBytes))
+            {
+               break;
+            }
+
             std::ostringstream s;
             s << "sample_format_string";
             if (count > 1)
@@ -3167,8 +3179,6 @@ std::ostream &ossimTiffInfo::print(std::ostream &out,
             }
             out << prefix << s.str() << ": ";
 
-            ossim_uint16 v;
-            getArrayValue(v, valueArray, i, arraySizeInBytes);
             switch (v)
             {
                case ossim::SAMPLEFORMAT_UINT:
